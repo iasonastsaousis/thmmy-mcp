@@ -31,20 +31,21 @@ Clients that support MCP prompts can use `study_guide(course, goal)`. It asks th
 
 ## Member-only exams
 
-Public threads work immediately. The guest download tree omits most course materials. To use your own account, sign in at [THMMY](https://www.thmmy.gr/smf/index.php) and verify that you can open a course download in your browser.
+Public threads work immediately. To access course downloads, run this once in a private local terminal from the project directory.
 
-1. Open browser developer tools on THMMY. In Network, reload the page and select the main `index.php` request. In Request Headers, locate the Cookie header.
-2. Run the following in a private local terminal. Paste the forum login cookie as `name=value` at the hidden prompt. If the forum needs multiple cookies, separate the pairs with `; `. Omit the `Cookie:` label. Keep the cookie out of chat, command arguments, screenshots and source control.
+```sh
+.venv/bin/thmmy-mcp --login
+```
 
-   ```sh
-   .venv/bin/thmmy-mcp --set-cookie
-   ```
+Enter your **THMMY forum username and password**. The password prompt hides your input. The helper submits the login form over HTTPS, requests a 30-day session and checks that Downloads recognizes you as signed in. It saves only the session cookies. Failed verification leaves the previous session file intact.
 
-3. Ask the agent to run `browse_downloads` and check that `guest` is false and course folders appear. Repeat setup after the session expires.
+Keep the MCP launch command unchanged. The server picks up the session on the next request. Ask your agent to run `browse_downloads` and check that `guest` is false and the expected course folders appear. Access depends on your account permissions. Run `--login` again when the session expires.
+
+If sign-in requires a browser, log in at [THMMY](https://www.thmmy.gr/smf/index.php). In browser developer tools, open Network, reload the page and select the main `index.php` request. Copy the Cookie request header value. Run `.venv/bin/thmmy-mcp --set-cookie` locally and paste the `name=value` pairs at the hidden prompt. Omit the `Cookie:` label. Keep passwords and cookies out of chat, command arguments, screenshots and source control.
 
 The helper saves the cookie in plain text at `~/.config/thmmy-mcp/cookie` with owner-only permissions on POSIX. To choose another location, set `THMMY_COOKIE_FILE` for both setup and the server. Remove the default file to return to guest mode. Changing the cookie clears cached responses on the next request.
 
-Only use this with trusted clients and your own account. The tools can return member content to the connected agent. They accept numeric IDs and send GET requests to the THMMY site only. They do not follow redirects, post messages, execute attachments or save course files to disk. The site may record views and downloads. Respect the forum's access rules and avoid bulk retrieval.
+Only use this with trusted clients and your own account. The tools can return member content to the connected agent. Only the interactive `--login` command submits a form. The MCP tools send GET requests to the THMMY site only. They do not follow redirects, post messages, execute attachments or save course files to disk. The site may record views and downloads. Respect the forum's access rules and avoid bulk retrieval.
 
 ## How agents can investigate a course
 

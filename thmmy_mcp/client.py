@@ -1,4 +1,4 @@
-"""Read-only transport for SMF and TinyPortal."""
+"""Interactive SMF sign-in and read-only access to SMF and TinyPortal."""
 
 import os
 import re
@@ -12,11 +12,13 @@ import requests
 from bs4 import BeautifulSoup
 
 BASE = "https://www.thmmy.gr/smf/index.php?"
+USER_AGENT = "thmmy-mcp/0.1 (personal study client)"
+TIMEOUT = (6, 20)
 MAX_FILE = 24 * 1024 * 1024
 MAX_HTML = 3 * 1024 * 1024
 ACCESS_ERROR = (
-    "THMMY denied access. For members-only files, configure or refresh the "
-    "local login cookie and check that your account can open the link."
+    "THMMY denied access. Run thmmy-mcp --login in your terminal to refresh "
+    "the session cookie and check that your account can open the link."
 )
 
 
@@ -57,6 +59,56 @@ def read_cookie() -> str:
     return validate_cookie(cookie)
 
 
+def login(username: str, password: str) -> None:
+    """Submit the forum's non-JavaScript form once, then verify the new session."""
+    if not username.strip() or not password:
+        raise ThmmyError("Enter both a THMMY username and password.")
+    login_url = BASE + "action=login"
+    downloads_url = BASE + "action=tpmod;dl"
+    try:
+        with requests.Session() as session:
+            session.headers["User-Agent"] = USER_AGENT
+            page = session.get(login_url, timeout=TIMEOUT, allow_redirects=False)
+            form = BeautifulSoup(page.content, "html.parser").select_one(
+                'form#frmLogin[action*="action=login2"]'
+            )
+            if page.status_code != 200 or not form or not form.select_one('input[name="passwrd"]'):
+                raise ThmmyError("THMMY login form unavailable. Try signing in with --set-cookie.")
+
+            # Keep the initial session cookies. Never send credentials to a URL
+            # taken from HTML or forward a POST through a redirect.
+            fields = {
+                "user": username.strip(), "passwrd": password,
+                "cookielength": "43200", "hash_passwrd": "",
+            }
+            response = session.post(
+                BASE + "action=login2", data=fields, headers={"Referer": login_url},
+                timeout=TIMEOUT, allow_redirects=False,
+            )
+            if response.status_code not in (200, 302, 303):
+                raise ThmmyError(f"THMMY sign-in failed (HTTP {response.status_code}).")
+
+            # SMF can return HTTP 200 on failure. Check the actual Downloads page.
+            check = session.get(downloads_url, timeout=TIMEOUT, allow_redirects=False)
+            soup = BeautifulSoup(check.content, "html.parser")
+            if check.status_code != 200 or not soup.select_one('div.nav a[href*="action=tpmod"]'):
+                raise ThmmyError("Could not verify access to THMMY Downloads. Previous session unchanged.")
+            if soup.select_one('form[action*="action=login2"]') or not soup.select_one(
+                'a[href*="action=logout"], form[action*="action=logout"]'
+            ):
+                raise ThmmyError(
+                    "THMMY did not confirm sign-in. Check your username and password "
+                    "or sign in through your browser and use --set-cookie."
+                )
+            request = session.prepare_request(requests.Request("GET", downloads_url))
+            cookie = request.headers.get("Cookie")
+            if not cookie:
+                raise ThmmyError("THMMY returned no session cookie.")
+    except requests.RequestException:
+        raise ThmmyError("Could not reach THMMY during sign-in. Check your connection.") from None
+    save_cookie(cookie)
+
+
 class Client:
     """One local user per process. Never follow URLs supplied by a post or tool."""
 
@@ -80,13 +132,13 @@ class Client:
 
             time.sleep(max(0, self._next_request - time.monotonic()))
             self._next_request = time.monotonic() + 1
-            headers = {"User-Agent": "thmmy-mcp/0.1 (personal study client)"}
+            headers = {"User-Agent": USER_AGENT}
             if cookie:
                 headers["Cookie"] = cookie
             try:
                 with requests.get(
                     BASE + query, headers=headers, allow_redirects=False,
-                    timeout=(6, 20), stream=True,
+                    timeout=TIMEOUT, stream=True,
                 ) as response:
                     if response.status_code in (401, 403) or response.is_redirect:
                         raise ThmmyError(ACCESS_ERROR)

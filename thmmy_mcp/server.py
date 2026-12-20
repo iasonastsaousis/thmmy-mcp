@@ -4,6 +4,7 @@ import argparse
 import getpass
 import json
 import sys
+import warnings
 from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP, Image
@@ -11,7 +12,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import forum
-from .client import BASE, Client, ThmmyError, cookie_path, save_cookie
+from .client import BASE, Client, ThmmyError, cookie_path, login, save_cookie
 from .materials import inspect_material
 
 Id = Annotated[int, Field(ge=1, le=999999999)]
@@ -120,7 +121,8 @@ def search_posts(topic_id: Id, query: Annotated[str, Field(min_length=1, max_len
 def browse_downloads(category_id: Offset = 0, offset: Offset = 0, query: Query = "") -> dict:
     """Browse THMMY exam and notes folders, starting at root (0) or a course category.
     Follow subcategories and next_offset. Query filters file titles/descriptions on this
-    page only, e.g. '2024' or 'θεμα'. Guest listings omit restricted course materials.
+    page only, e.g. '2024' or 'θεμα'. If guest is true, the user can run thmmy-mcp
+    --login privately in a terminal for member access. Never ask for credentials in chat.
     """
     path = f"action=tpmod;dl=cat{category_id}" if category_id else "action=tpmod;dl"
     if offset:
@@ -168,14 +170,28 @@ Answer in the student's language."""
 
 def main():
     parser = argparse.ArgumentParser(description="Run the THMMY MCP server over stdio.")
-    parser.add_argument("--set-cookie", action="store_true", help="Save a THMMY browser cookie privately and exit.")
-    if parser.parse_args().set_cookie:
+    auth = parser.add_mutually_exclusive_group()
+    auth.add_argument("--login", action="store_true", help="Sign in to THMMY and save the verified session.")
+    auth.add_argument("--set-cookie", action="store_true", help="Save a THMMY browser cookie privately and exit.")
+    args = parser.parse_args()
+    if args.login or args.set_cookie:
         if not sys.stdin.isatty():
-            parser.error("Use an interactive terminal to set the cookie.")
+            parser.error("Use an interactive terminal to configure THMMY access.")
         try:
-            save_cookie(getpass.getpass("THMMY login cookie (name=value): "))
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                if args.login:
+                    username = input("THMMY username: ")
+                    login(username, getpass.getpass("THMMY password: "))
+                else:
+                    save_cookie(getpass.getpass("THMMY login cookie (name=value): "))
+        except (getpass.GetPassWarning, EOFError):
+            parser.error("Could not read hidden input. Use a private interactive terminal.")
         except (ThmmyError, OSError) as exc:
             parser.error(str(exc))
-        print(f"Saved to {cookie_path()}. Use browse_downloads to verify access.")
+        if args.login:
+            print(f"Signed in to THMMY Downloads. Session saved to {cookie_path()}.")
+        else:
+            print(f"Saved to {cookie_path()}. Use browse_downloads to verify access.")
         return
     mcp.run(transport="stdio")
