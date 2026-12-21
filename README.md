@@ -1,5 +1,12 @@
 # THMMY MCP
 
+This repository contains two independent local MCP integrations:
+
+- **THMMY MCP**, documented below: forum discussions and exam/study-material research.
+- **[AUTh e-learning MCP](integrations/elearning-mcp/README.md)**: enrolled-course sources and selected local file fetching, with no portal action tools. It has its own package and environment; do not reinstall the root environment to use it.
+
+A future AI-agent skill will coordinate these sources and user-approved local asset organization. Its implementation is out of the current MCP work's scope; [the handoff contract](docs/agent-skill-handoff.md) is available for that work. The existing THMMY commands and distribution name remain unchanged.
+
 A local, read-only MCP server for studying AUTh Electrical and Computer Engineering courses. An agent can look up a course, follow past-exam discussions, read student explanations and inspect the actual exam pages. It fetches material on demand.
 
 ## Run with Codex
